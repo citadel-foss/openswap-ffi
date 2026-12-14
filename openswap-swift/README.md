@@ -10,6 +10,8 @@ Swift bindings for the Openswap Bitcoin privacy protocol
 
 `openswap-swift` packages the shared UniFFI taker API as a Swift Package backed by `openswap_ffi.xcframework`.
 
+For LDK Server setup and Swift Lightning calls, see the [Lightning swaps integration guide](../docs/lightning-swaps.md#other-bindings).
+
 ## Supported Platforms
 
 | Platform | Support |

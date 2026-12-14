@@ -1,6 +1,9 @@
 import installer from './NativeOpenswapReactNative'
 import openswapBindings, {
   Taker,
+  LnRoutedSwapParams,
+  LnSwapParams,
+  listLightningSwapsFromFile as generatedListLightningSwapsFromFile,
   restoreWalletFromBackup as generatedRestoreWalletFromBackup,
   restoreWalletFromSeedPhrase as generatedRestoreWalletFromSeedPhrase,
   setupLogging as generatedSetupLogging,
@@ -9,6 +12,13 @@ import openswapBindings, {
   type BackendConfig,
   type Balances,
   type BondHint,
+  type LdkServerConfig,
+  type LightningOffer,
+  type LnRoutedSwapReport,
+  type LnSwapReport,
+  type LnSwapStatus,
+  type MakerOfferCandidate,
+  type OfferBook,
   type RestoreOptions,
   type RpcConfig,
   type SwapParams,
@@ -17,15 +27,23 @@ import openswapBindings, {
 } from './generated/openswap'
 
 export { TakerError } from './generated/openswap'
+export { LnRoutedSwapParams, LnSwapParams }
 export type {
-  RpcConfig,
+  Address,
   BackendConfig,
   Balances,
-  SwapReport,
-  Address,
-  SwapParams,
-  RestoreOptions,
   BondHint,
+  LdkServerConfig,
+  LightningOffer,
+  LnRoutedSwapReport,
+  LnSwapReport,
+  LnSwapStatus,
+  MakerOfferCandidate,
+  OfferBook,
+  RestoreOptions,
+  RpcConfig,
+  SwapParams,
+  SwapReport,
 }
 
 export const AddressType = {
@@ -45,6 +63,7 @@ export type TakerInitConfig = {
   nostrRelays?: string[] | null
   backendConfig?: BackendConfig | null
   checkBlocklist?: boolean | null
+  ldkServer?: LdkServerConfig | null
 }
 
 export type RestoreFromBackupConfig = {
@@ -91,6 +110,7 @@ export class OpenswapTaker {
       config.nostrRelays ?? undefined,
       config.backendConfig ?? undefined,
       config.checkBlocklist ?? undefined,
+      config.ldkServer ?? undefined,
     )
     return new OpenswapTaker(taker)
   }
@@ -155,6 +175,14 @@ export class OpenswapTaker {
     this.taker.syncOfferbookAndWait()
   }
 
+  async fetchOffers(): Promise<OfferBook> {
+    return this.taker.fetchOffers()
+  }
+
+  async pollMaker(address: string): Promise<MakerOfferCandidate> {
+    return this.taker.pollMaker(address)
+  }
+
   async syncAndSave(): Promise<void> {
     this.taker.syncAndSave()
   }
@@ -173,5 +201,32 @@ export class OpenswapTaker {
 
   async startOpenswap(swapId: string): Promise<SwapReport> {
     return this.taker.startOpenswap(swapId)
+  }
+
+  async lightningSwapIn(params: LnSwapParams): Promise<LnSwapReport> {
+    return this.taker.lightningSwapIn(params)
+  }
+
+  async lightningSwapOut(params: LnSwapParams): Promise<LnSwapReport> {
+    return this.taker.lightningSwapOut(params)
+  }
+
+  async lightningSwapRouted(params: LnRoutedSwapParams): Promise<LnRoutedSwapReport> {
+    return this.taker.lightningSwapRouted(params)
+  }
+
+  async listLightningSwaps(): Promise<LnSwapStatus[]> {
+    return this.taker.listLightningSwaps()
+  }
+
+  static async listLightningSwapsFromFile(
+    walletPath: string,
+    walletPassword: string,
+  ): Promise<LnSwapStatus[]> {
+    return generatedListLightningSwapsFromFile(walletPath, walletPassword)
+  }
+
+  async recoverLightningSwaps(): Promise<string[]> {
+    return this.taker.recoverLightningSwaps()
   }
 }

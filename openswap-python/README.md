@@ -10,6 +10,8 @@ Python bindings for the Openswap Bitcoin privacy protocol
 
 `openswap-python` packages the shared UniFFI taker API for Python applications.
 
+For a Python example with LDK Server setup, swap execution, and recovery, see the [Lightning swaps integration guide](../docs/lightning-swaps.md#python).
+
 ## Supported Platforms
 
 | Runtime platform | Native resource directory |

@@ -31,6 +31,7 @@ class ApiContractTest(unittest.TestCase):
         globals_ = {
             "create_default_rpc_config",
             "is_wallet_encrypted",
+            "list_lightning_swaps_from_file",
             "openswap_ffi_version",
             "restore_wallet_from_backup",
             "restore_wallet_from_seed_phrase",
@@ -53,11 +54,16 @@ class ApiContractTest(unittest.TestCase):
             "get_wallet_name",
             "init",
             "is_seed_backed_up",
+            "lightning_swap_in",
+            "lightning_swap_out",
+            "lightning_swap_routed",
             "list_all_utxo_spend_info",
+            "list_lightning_swaps",
             "lock_unspendable_utxos",
             "poll_maker",
             "prepare_openswap",
             "recover_active_swap",
+            "recover_lightning_swaps",
             "remove_maker",
             "send_to_address",
             "setup_logging",
@@ -91,6 +97,8 @@ class ApiContractTest(unittest.TestCase):
         )
         # The native contract intentionally treats a missing wallet as not encrypted.
         self.assertFalse(openswap.is_wallet_encrypted(missing_wallet))
+        with self.assertRaisesRegex(openswap.TakerError.Wallet, "no wallet file"):
+            openswap.list_lightning_swaps_from_file(missing_wallet, "password")
 
         invalid_backend = openswap.BackendConfig(
             kind="invalid",
@@ -179,6 +187,21 @@ class ApiContractTest(unittest.TestCase):
         self.assert_record(openswap.SignedAmountSats(sats=-(2**63)), sats=-(2**63))
         self.assert_record(openswap.Txid(value="ab" * 32), value="ab" * 32)
         self.assert_record(openswap.ScriptBuf(hex="0051ff"), hex="0051ff")
+        self.assert_record(
+            openswap.LnSwapParams(amount_sat=100_000),
+            amount_sat=100_000,
+            maker_address=None,
+            locktime=None,
+            min_confirmations=1,
+        )
+        self.assert_record(
+            openswap.LnRoutedSwapParams(amount_sat=100_000),
+            amount_sat=100_000,
+            first_maker=None,
+            second_maker=None,
+            locktime=None,
+            min_confirmations=1,
+        )
         self.assert_record(
             openswap.PublicKey(compressed=True, inner=bytes(range(33))),
             compressed=True,

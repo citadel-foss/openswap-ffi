@@ -2,6 +2,10 @@
 //!
 //! This module provides N-API bindings for the openswap taker functionality.
 
+use crate::lightning::{
+  configure_ldk, LdkServerConfig, LnRoutedSwapParams, LnRoutedSwapReport, LnSwapParams,
+  LnSwapReport, LnSwapStatus,
+};
 use crate::types::{
   Address, AddressType, Amount, BackendConfig, Balances, GetTransactionResultDetail,
   ListTransactionResult, ListUnspentResultEntry, MakerOfferCandidate, Offer, OfferBook, OutPoint,
@@ -20,6 +24,7 @@ use openswap::{
     api::{
       ConnectionType, SwapParams as OpenswapSwapParams, Taker as OpenswapTaker, TakerInitConfig,
     },
+    error::TakerError as OpenswapTakerError,
     offers::{MakerAddress, OfferSyncClient},
   },
   wallet::{
@@ -29,10 +34,11 @@ use openswap::{
   },
 };
 use std::{
-  path::PathBuf,
+  path::{Path, PathBuf},
   str::FromStr,
-  sync::{atomic::AtomicBool, Arc, Mutex},
+  sync::{atomic::AtomicBool, Arc, Mutex, MutexGuard},
 };
+use zeroize::Zeroizing;
 
 #[napi(object)]
 pub struct SwapParams {
@@ -240,6 +246,23 @@ pub struct Taker {
   offer_sync: OfferSyncClient,
 }
 
+impl Taker {
+  fn lock_taker(&self) -> Result<MutexGuard<'_, OpenswapTaker>> {
+    self
+      .inner
+      .lock()
+      .map_err(|e| napi::Error::from_reason(format!("Failed to acquire taker lock: {e}")))
+  }
+}
+
+fn lightning_error(error: OpenswapTakerError) -> napi::Error {
+  let message = match error {
+    OpenswapTakerError::General(message) => message,
+    other => format!("{other:?}"),
+  };
+  napi::Error::from_reason(message)
+}
+
 /// AsyncTask that runs `sync_offerbook_and_wait` on libuv's worker pool so the
 /// JS event loop is not blocked. Resolves to `undefined` on success. Uses the
 /// `OfferSyncClient` directly (no `inner` Mutex), so other taker methods can
@@ -305,6 +328,7 @@ impl Taker {
     password: Option<String>,
     backend_config: Option<BackendConfig>,
     check_blocklist: Option<bool>,
+    ldk_server: Option<LdkServerConfig>,
   ) -> Result<Self> {
     let data_dir = data_dir.map(PathBuf::from);
     let backend = match backend_config {
@@ -319,7 +343,7 @@ impl Taker {
       ),
     };
 
-    let init_config = TakerInitConfig {
+    let mut init_config = TakerInitConfig {
       data_dir,
       wallet_name: wallet_file_name.unwrap_or_else(|| "taker-wallet".to_string()),
       backend,
@@ -329,9 +353,10 @@ impl Taker {
       check_blocklist,
       password,
       connection_type: ConnectionType::Tor,
-      // Default relays and optional LDK settings come from Openswap.
       ..TakerInitConfig::default()
     };
+    configure_ldk(&mut init_config, ldk_server)
+      .map_err(|error| napi::Error::from_reason(format!("Load taker config: {error}")))?;
 
     let taker = OpenswapTaker::init(init_config)
       .map_err(|e| napi::Error::from_reason(format!("Init error: {:?}", e)))?;
@@ -394,6 +419,72 @@ impl Taker {
       .start_swap(&swap_id)
       .map_err(|e| napi::Error::from_reason(format!("Start openswap error: {:?}", e)))?;
     Ok(SwapReport::from(report))
+  }
+
+  /// Pays on-chain BTC and receives Lightning balance through one maker.
+  #[napi]
+  pub fn lightning_swap_in(&self, params: LnSwapParams) -> Result<LnSwapReport> {
+    let params = params.try_into()?;
+    self
+      .lock_taker()?
+      .lightning_swap_in(params)
+      .map(Into::into)
+      .map_err(lightning_error)
+  }
+
+  /// Pays Lightning balance and receives on-chain BTC through one maker.
+  #[napi]
+  pub fn lightning_swap_out(&self, params: LnSwapParams) -> Result<LnSwapReport> {
+    let params = params.try_into()?;
+    self
+      .lock_taker()?
+      .lightning_swap_out(params)
+      .map(Into::into)
+      .map_err(lightning_error)
+  }
+
+  /// Pays and receives on-chain BTC, with two makers settling over Lightning.
+  #[napi]
+  pub fn lightning_swap_routed(&self, params: LnRoutedSwapParams) -> Result<LnRoutedSwapReport> {
+    let params = params.try_into()?;
+    self
+      .lock_taker()?
+      .lightning_swap_routed(params)
+      .map(Into::into)
+      .map_err(lightning_error)
+  }
+
+  /// Lists outstanding Lightning swap records in the loaded wallet.
+  #[napi]
+  pub fn list_lightning_swaps(&self) -> Result<Vec<LnSwapStatus>> {
+    let statuses = self
+      .lock_taker()?
+      .list_lightning_swaps()
+      .map_err(lightning_error)?;
+    Ok(statuses.into_iter().map(Into::into).collect())
+  }
+
+  /// Lists outstanding Lightning swaps from a wallet file without starting a taker.
+  #[napi]
+  pub fn list_lightning_swaps_from_file(
+    wallet_path: String,
+    wallet_password: String,
+  ) -> Result<Vec<LnSwapStatus>> {
+    let statuses = OpenswapTaker::list_lightning_swaps_from_file(
+      Path::new(&wallet_path),
+      Zeroizing::new(wallet_password),
+    )
+    .map_err(lightning_error)?;
+    Ok(statuses.into_iter().map(Into::into).collect())
+  }
+
+  /// Runs recovery for outstanding Lightning swaps and returns the per-record outcomes.
+  #[napi]
+  pub fn recover_lightning_swaps(&self) -> Result<Vec<String>> {
+    self
+      .lock_taker()?
+      .recover_lightning_swaps()
+      .map_err(lightning_error)
   }
 
   #[napi]

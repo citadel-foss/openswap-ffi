@@ -10,6 +10,8 @@ Ruby bindings for the Openswap Bitcoin privacy protocol
 
 `openswap-ruby` exposes the shared UniFFI taker API to Ruby through a generated `openswap.rb` file and a native shared library.
 
+For LDK Server setup and Ruby Lightning calls, see the [Lightning swaps integration guide](../docs/lightning-swaps.md#other-bindings).
+
 ## Supported Platforms
 
 | Runtime platform | Native library |

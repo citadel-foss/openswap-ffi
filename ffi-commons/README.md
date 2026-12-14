@@ -5,7 +5,6 @@
 Shared Rust and UniFFI core for the Openswap language bindings
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![Rust 1.75+](https://img.shields.io/badge/rustc-1.75%2B-lightgrey.svg)](https://blog.rust-lang.org/2023/12/28/Rust-1.75.0.html)
 
 </div>
 
@@ -14,6 +13,8 @@ Shared Rust and UniFFI core for the Openswap language bindings
 `ffi-commons` contains the Rust crate, UniFFI configuration, and helper tooling shared by the Kotlin, Swift, Python, Ruby, and React Native bindings. It is the source of truth for the exported taker API, data types, and generated foreign-language surfaces.
 
 In normal use, you should build from the language package you are shipping. Each package owns the supported build scripts for staging native artifacts and regenerating bindings.
+
+See the [Lightning swaps integration guide](../docs/lightning-swaps.md) for the taker APIs and generated binding names.
 
 ## Downstream Bindings
 
@@ -43,7 +44,7 @@ Work directly in `ffi-commons` when you are changing the exported Rust API, UniF
 
 ### Prerequisites
 
-- Rust 1.75.0 or newer.
+- Current stable Rust.
 - `cargo run --bin uniffi-bindgen` available from this workspace.
 - Platform toolchains for the targets you intend to build.
 

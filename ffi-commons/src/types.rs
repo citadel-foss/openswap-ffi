@@ -39,7 +39,7 @@ use std::path::PathBuf;
 /// Configuration parameters for connecting to a Bitcoin node via RPC.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct RpcConfig {
-    /// The bitcoin node url
+    /// Bitcoin Core RPC endpoint as `host:port` or `http://host:port`.
     pub url: String,
     /// The bitcoin node username
     pub username: String,
@@ -52,7 +52,7 @@ pub struct RpcConfig {
 impl RpcConfig {
     pub fn into_core_rpc_config(self, zmq_addr: String) -> OpenswapCoreRpcConfig {
         OpenswapCoreRpcConfig {
-            url: self.url,
+            url: core_rpc_host_port(&self.url),
             auth: Auth::UserPass(self.username, self.password),
             wallet_name: self.wallet_name,
             zmq_addr,
@@ -62,14 +62,16 @@ impl RpcConfig {
 
 impl From<RpcConfig> for OpenswapCoreRpcConfig {
     fn from(config: RpcConfig) -> Self {
-        let default = Self::default();
-        Self {
-            url: config.url,
-            auth: Auth::UserPass(config.username, config.password),
-            wallet_name: config.wallet_name,
-            zmq_addr: default.zmq_addr,
-        }
+        config.into_core_rpc_config(Self::default().zmq_addr)
     }
+}
+
+fn core_rpc_host_port(url: &str) -> String {
+    // OpenSwap adds the HTTP scheme and wallet path itself.
+    url.strip_prefix("http://")
+        .unwrap_or(url)
+        .trim_end_matches('/')
+        .to_owned()
 }
 
 /// Configuration for selecting a blockchain backend.
@@ -114,7 +116,7 @@ impl TryFrom<BackendConfig> for OpenswapBackendConfig {
 impl BackendConfig {
     fn into_rpc_backend(self) -> Result<OpenswapBackendConfig, TakerError> {
         let mut config = OpenswapCoreRpcConfig::default();
-        apply_if_some(&mut config.url, self.url);
+        apply_if_some(&mut config.url, self.url.as_deref().map(core_rpc_host_port));
         apply_if_some(&mut config.wallet_name, self.wallet_name);
         apply_if_some(&mut config.zmq_addr, self.zmq_addr);
         config.auth = match (self.username, self.password) {
@@ -546,6 +548,9 @@ pub struct Offer {
     pub tweakable_point: PublicKey,
     /// Cryptographic proof of fidelity bond for Sybil resistance
     pub fidelity: FidelityProof,
+    /// Lightning terms, when advertised by the maker.
+    #[uniffi(default = None)]
+    pub lightning: Option<crate::LightningOffer>,
 }
 
 impl From<csOffer> for Offer {
@@ -560,6 +565,7 @@ impl From<csOffer> for Offer {
             min_size: offer.min_size as i64,
             tweakable_point: offer.tweakable_point.into(),
             fidelity: offer.fidelity.into(),
+            lightning: offer.lightning.map(Into::into),
         }
     }
 }
@@ -1244,7 +1250,7 @@ mod contract_tests {
         let OpenswapBackendConfig::CoreRpc(config) = converted else {
             panic!("RPC kind must select the Core RPC backend");
         };
-        assert_eq!(config.url, "http://node.internal:18443");
+        assert_eq!(config.url, "node.internal:18443");
         assert_eq!(config.wallet_name, "wallet-a");
         assert_eq!(config.zmq_addr, "tcp://node.internal:28332");
         match config.auth {
