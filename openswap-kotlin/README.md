@@ -258,7 +258,7 @@ If you need live end-to-end infrastructure, bring up the shared regtest environm
 ## Requirements
 
 - Kotlin 1.8+.
-- JDK 11+.
+- JDK 17 to run Gradle.
 - Android SDK 24+ and Android NDK for native Android builds.
 - Bitcoin Core with RPC enabled and Tor for live integration testing.
 
