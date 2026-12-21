@@ -1,6 +1,6 @@
 # Integrate Lightning swaps into an app
 
-Lightning swap methods ship with the standard OpenSwap FFI builds. Use the build instructions for your binding to rebuild the native library and regenerate its language bindings together. Both Rust crates use OpenSwap revision `9b3c976`. [Build instructions](../README.md#build-workflow) · [Upstream revision](https://github.com/citadel-foss/openswap/commit/9b3c976bc4ccf27306f9d1a650880ed4d8f4e8d4)
+Lightning swap methods ship with the standard OpenSwap FFI builds. Use the build instructions for your binding to rebuild the native library and regenerate its language bindings together. Both Rust crates use OpenSwap revision `5551caeb`. [Build instructions](../README.md#build-workflow) · [Upstream revision](https://github.com/citadel-foss/openswap/commit/5551caebf8d96141873d1d63b4f523346964fb21)
 
 ## Choose a swap direction
 
@@ -15,7 +15,7 @@ The taker creates and pays the protocol's hold invoices internally. The app supp
 ## Set up the taker and its nodes
 
 1. Initialize one taker for the app's wallet with the same Bitcoin backend and Tor connection used for on-chain OpenSwap. Use a stable data directory, wallet name, and wallet passphrase. For Bitcoin Core, pass an RPC endpoint such as `127.0.0.1:18443`. Core requires version 22 or later, `txindex=1`, and `zmqpubrawtx` and `zmqpubrawblock` on the same endpoint. The FFI also accepts the existing `http://host:port` form. For Electrum, pass an Electrum backend configuration pointed at the same Bitcoin network as the makers.
-2. For swap-in or swap-out, run LDK Server on that network. Configure the endpoint as `host:port` with TLS, the raw API key **file path** (`<ldk-data-dir>/<network>/api_key`), and the TLS certificate file path (`<ldk-data-dir>/tls.crt`). The app's native process must be able to reach the endpoint and read the credential files. Keep the API key in private app storage. Use the compatible LDK Server setup when operating makers that serve swap-outs. [Upstream LDK Server setup and maker requirements](https://github.com/citadel-foss/openswap/blob/9b3c976bc4ccf27306f9d1a650880ed4d8f4e8d4/docs/lightning.md#the-lightning-backend-ldk-server)
+2. For swap-in or swap-out, run LDK Server on that network. Configure the endpoint as `host:port` with TLS, the raw API key **file path** (`<ldk-data-dir>/<network>/api_key`), and the TLS certificate file path (`<ldk-data-dir>/tls.crt`). The app's native process must be able to reach the endpoint and read the credential files. Keep the API key in private app storage. Use the compatible LDK Server setup when operating makers that serve swap-outs. [Upstream LDK Server setup and maker requirements](https://github.com/citadel-foss/openswap/blob/5551caebf8d96141873d1d63b4f523346964fb21/docs/lightning.md#the-lightning-backend-ldk-server)
 3. Pass the settings in `LdkServerConfig` or put them in `<taker-data-dir>/config.toml`. The bindings reuse saved settings on the next initialization. An explicit endpoint and key path override saved values. An omitted TLS certificate uses the saved certificate path, then LDK Server's default location if no path is saved. Startup checks connectivity. If startup succeeds but a direct swap reports `no lightning backend configured`, check the startup log, credentials, certificate, and endpoint, then reinitialize the taker.
 4. Sync the wallet and run an offerbook sync before selecting makers. The offerbook can contain both on-chain and Lightning-capable makers. Use the optional Lightning terms on an offer and the maker's state to populate an app's picker. Treat advertised terms as estimates. OpenSwap validates the current offer and fee when the swap runs.
 
@@ -34,11 +34,11 @@ Use `LnSwapParams` for either direct direction. Use `LnRoutedSwapParams` for a r
 | --- | --- |
 | `amount_sat` | Requested amount in whole satoshis. In a swap-out or routed swap this is the on-chain payout amount before the claim transaction fee. |
 | `maker_address` | Optional maker for a direct swap. Omit to let the taker select a suitable maker from its offerbook. |
-| `first_maker`, `second_maker` | Optional addresses for two distinct makers. The first must serve swap-ins and the second must serve swap-outs. The first maker handles the payout amount plus the second maker's fee. |
+| `first_maker`, `second_maker` | Optional addresses for two distinct makers. OpenSwap selects an eligible maker from the offerbook for each omitted address. The first must serve swap-ins and cover the payout plus the second maker's fee. The second must serve swap-outs. |
 | `min_confirmations` | Funding confirmations to wait for on each HTLC. Defaults to **1**. |
 | `locktime` | Optional refund delay in blocks. The default is derived from the invoice for swap-in and is 144 blocks for swap-out or the second routed hop. The first routed hop gets a longer window automatically. |
 
-An offer's `lightning` field provides `swap_in`, `swap_out`, `min_size`, `max_swap_in`, `max_swap_out`, `base_fee`, and `amount_relative_fee_pct`. Direction limits and the minimum size are in satoshis. Auto-selection and protocol validation are built into the swap calls. Lightning uses one call per swap. Call it from an appropriate worker or background thread because it may wait for Lightning payment events and block confirmations.
+An offer's `lightning` field provides `swap_in`, `swap_out`, `min_size`, `max_swap_in`, `max_swap_out`, `base_fee`, and `amount_relative_fee_pct`. Direction limits and the minimum size are in satoshis. OpenSwap validates the maker's live offer during the swap. Run the swap call on a worker or background thread because it may wait for Lightning payment events and block confirmations.
 
 ### Node.js and TypeScript
 
@@ -47,7 +47,9 @@ Use package `openswap-napi`. Run this flow in a Node.js worker or Electron utili
 ```typescript
 import { Taker, type LdkServerConfig } from 'openswap-napi'
 
-type Direction = 'in' | 'out' | 'routed'
+type SwapRequest =
+  | { direction: 'in' | 'out'; amountSat: number; makerAddress?: string }
+  | { direction: 'routed'; amountSat: number; firstMaker?: string; secondMaker?: string }
 
 export async function openTaker(dataDir: string, walletPassword: string, ldk?: LdkServerConfig) {
   const taker = new Taker(
@@ -67,17 +69,22 @@ export async function openTaker(dataDir: string, walletPassword: string, ldk?: L
   return taker
 }
 
-export function swap(taker: Taker, direction: Direction, amountSat: number) {
+export function swap(taker: Taker, request: SwapRequest) {
+  const { amountSat } = request
   if (!Number.isSafeInteger(amountSat) || amountSat <= 0) {
     throw new RangeError('Enter a positive amount in satoshis')
   }
-  switch (direction) {
+  switch (request.direction) {
     case 'in':
-      return taker.lightningSwapIn({ amountSat })
+      return taker.lightningSwapIn({ amountSat, makerAddress: request.makerAddress })
     case 'out':
-      return taker.lightningSwapOut({ amountSat })
+      return taker.lightningSwapOut({ amountSat, makerAddress: request.makerAddress })
     case 'routed':
-      return taker.lightningSwapRouted({ amountSat })
+      return taker.lightningSwapRouted({
+        amountSat,
+        firstMaker: request.firstMaker,
+        secondMaker: request.secondMaker,
+      })
   }
 }
 
@@ -132,7 +139,7 @@ ldk = openswap.LdkServerConfig(
 )
 ```
 
-For a routed Python call, use `taker.lightning_swap_routed(openswap.LnRoutedSwapParams(amount_sat=100_000))`. For swap-in, use `lightning_swap_in` with `LnSwapParams`.
+For a routed Python call with automatic maker selection, use `taker.lightning_swap_routed(openswap.LnRoutedSwapParams(amount_sat=100_000))`. You can also pass `first_maker` or `second_maker` to choose a maker for either hop. For swap-in, use `lightning_swap_in` with `LnSwapParams`.
 
 ### Other bindings
 
@@ -146,7 +153,9 @@ For a routed Python call, use `taker.lightning_swap_routed(openswap.LnRoutedSwap
 | Ruby | `taker.lightning_swap_in(Openswap::LnSwapParams.new(amount_sat: 100_000))` | `Openswap.list_lightning_swaps_from_file(path, password)` |
 | C# | `taker.LightningSwapIn(new LnSwapParams(AmountSat: 100_000))` | `OpenswapClient.ListLightningSwapsFromFile(path, password)` |
 
-Kotlin, Swift, and Ruby take the LDK options through their generated `Taker.init`. C# takes them through `OpenswapClient.Init(ldkServer: ...)` alongside its required `zmqAddr`. Import the C# record types from `Openswap.Native`. React Native takes the options through `OpenswapTaker.init({ ..., ldkServer })`. Import `LnSwapParams` and `LnRoutedSwapParams` from the React Native package and use `.create` to apply the defaults. Use `taker.fetchOffers()` or `taker.pollMaker(address)` for Lightning offer details.
+Kotlin, Swift, and Ruby take the LDK options through their generated `Taker.init`. C# takes them through `OpenswapClient.Init(ldkServer: ...)` alongside its required `zmqAddr`. Import the C# record types from `Openswap.Native` and use `taker.FetchOffers()` or `taker.PollMaker(address)` for Lightning offer details.
+
+React Native takes the options through `OpenswapTaker.init({ ..., ldkServer })`. Import `LnSwapParams` and `LnRoutedSwapParams` from the React Native package and use `.create` to apply the defaults. Use `taker.fetchOffers()` or `taker.pollMaker(address)` for Lightning offer details.
 
 In native mobile or .NET apps, run these calls on a worker such as Kotlin's `Dispatchers.IO` or .NET's `Task.Run`. The React Native wrapper returns promises but calls synchronous JSI bindings, so a Lightning swap can block the JavaScript thread. Interactive React Native apps that need a responsive UI during a swap need a native background integration using the Kotlin or Swift binding.
 
@@ -160,4 +169,4 @@ In native mobile or .NET apps, run these calls on a worker such as Kotlin's `Dis
 
 Keep the encrypted wallet file available until pending swaps resolve. It holds recovery data in addition to keys derived from the wallet seed. For backups, use the wallet backup API so the encrypted backup includes swap records.
 
-Start integration testing on regtest with Lightning-enabled makers, a funded test wallet, and funded test channels for the directions you intend to offer. Exercise restart and recovery on the same wallet as well as the successful swap paths. The upstream Lightning documentation covers running the maker and LDK Server test setup. [OpenSwap Lightning testing and limitations](https://github.com/citadel-foss/openswap/blob/9b3c976bc4ccf27306f9d1a650880ed4d8f4e8d4/docs/lightning.md#current-limitations)
+Start integration testing on regtest with Lightning-enabled makers, a funded test wallet, and funded test channels for the directions you intend to offer. Exercise restart and recovery on the same wallet as well as the successful swap paths. The upstream Lightning documentation covers running the maker and LDK Server test setup. [OpenSwap Lightning testing and limitations](https://github.com/citadel-foss/openswap/blob/5551caebf8d96141873d1d63b4f523346964fb21/docs/lightning.md#current-limitations)

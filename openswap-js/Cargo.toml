@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 [dependencies]
 napi = "3.0.0"
 napi-derive = "3.0.0"
-openswap = { git = "https://github.com/citadel-foss/openswap.git", rev = "9b3c976bc4ccf27306f9d1a650880ed4d8f4e8d4", features = ["lightning"] }
+openswap = { git = "https://github.com/citadel-foss/openswap.git", rev = "5551caebf8d96141873d1d63b4f523346964fb21", features = ["lightning"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 hex = "0.4"

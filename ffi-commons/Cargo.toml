@@ -16,7 +16,7 @@ path = "uniffi-bindgen.rs"
 
 [dependencies]
 uniffi = { version = "0.31.0", features = [ "cli" ] }
-openswap = { git = "https://github.com/citadel-foss/openswap.git", rev = "9b3c976bc4ccf27306f9d1a650880ed4d8f4e8d4", features = ["lightning"] }
+openswap = { git = "https://github.com/citadel-foss/openswap.git", rev = "5551caebf8d96141873d1d63b4f523346964fb21", features = ["lightning"] }
 thiserror = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
