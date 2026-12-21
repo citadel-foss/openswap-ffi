@@ -16,7 +16,7 @@ path = "uniffi-bindgen.rs"
 
 [dependencies]
 uniffi = { version = "0.31.0", features = [ "cli" ] }
-openswap = { git = "https://github.com/citadel-foss/openswap.git", branch = "master" }
+openswap = { git = "https://github.com/citadel-foss/openswap.git", rev = "5551caebf8d96141873d1d63b4f523346964fb21", features = ["lightning"] }
 thiserror = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -24,7 +24,13 @@ bitcoin = "0.32.7"
 bitcoind = "0.36.1"
 hex = "0.4"
 log = "0.4.29"
+zeroize = "1"
 openssl-sys = { version = "0.9", features = ["vendored"] }
+
+# Cargo only applies patches from the root manifest. Match OpenSwap's LDK
+# client patch for the hold invoice CLTV field.
+[patch."https://github.com/lightningdevkit/ldk-server"]
+ldk-server-client = { git = "https://github.com/citadel-foss/ldk-server", rev = "702aeba727c41fe62488084ebfb7bdf86d913dc9" }
 
 [build-dependencies]
 uniffi = { version = "0.31.0", features = [ "build" ] }

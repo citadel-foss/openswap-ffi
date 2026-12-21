@@ -4,6 +4,10 @@
 
 use crate::{
     AddressType,
+    lightning::{
+        LdkServerConfig, LnRoutedSwapParams, LnRoutedSwapReport, LnSwapParams, LnSwapReport,
+        LnSwapStatus, configure_ldk,
+    },
     types::{
         Address, Amount, BackendConfig, Balances, GetTransactionResultDetail,
         ListTransactionResult, ListUnspentResultEntry, MakerOfferCandidate, Offer, OfferBook,
@@ -27,7 +31,7 @@ use openswap::{
 };
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 /// Swap specific parameters. These are user's policy and can differ among swaps.
@@ -171,9 +175,17 @@ pub struct Taker {
     taker: Mutex<OpenswapTaker>,
 }
 
+impl Taker {
+    fn lock_taker(&self) -> Result<MutexGuard<'_, OpenswapTaker>, TakerError> {
+        self.taker.lock().map_err(|_| TakerError::General {
+            msg: "Failed to acquire taker lock".to_string(),
+        })
+    }
+}
+
 #[uniffi::export]
 impl Taker {
-    #[uniffi::constructor(default(check_blocklist = None))]
+    #[uniffi::constructor(default(check_blocklist = None, ldk_server = None))]
     // #[allow(clippy::too_many_arguments)]
     ///  Initializes a Taker structure.
     ///
@@ -191,6 +203,7 @@ impl Taker {
     /// - If `rpc_config` = `None`: Use the default [`RpcConfig`]
     /// - `check_blocklist`: `Some(true)` enables funding-source screening;
     ///   `None` uses the taker configuration file's setting.
+    /// - `ldk_server`: Optional connection settings for direct Lightning swaps.
     #[allow(clippy::too_many_arguments)]
     pub fn init(
         data_dir: Option<String>,
@@ -204,6 +217,7 @@ impl Taker {
         nostr_relays: Option<Vec<String>>,
         backend_config: Option<BackendConfig>,
         check_blocklist: Option<bool>,
+        ldk_server: Option<LdkServerConfig>,
     ) -> Result<Arc<Self>, TakerError> {
         let data_dir = data_dir.map(PathBuf::from);
         let backend = match backend_config {
@@ -218,7 +232,7 @@ impl Taker {
             ),
         };
 
-        let init_config = TakerInitConfig {
+        let mut init_config = TakerInitConfig {
             data_dir,
             wallet_name: wallet_file_name.unwrap_or_else(|| "taker-wallet".to_string()),
             backend,
@@ -231,9 +245,11 @@ impl Taker {
             // `None` keeps the compiled-in default relays; `Some` lets callers
             // (e.g. tests pointing at a local relay) override them.
             nostr_relays: nostr_relays.unwrap_or_else(|| TakerInitConfig::default().nostr_relays),
-            // Optional settings, including LDK connectivity, follow upstream defaults.
             ..TakerInitConfig::default()
         };
+        configure_ldk(&mut init_config, ldk_server).map_err(|error| TakerError::IO {
+            msg: format!("Load taker config: {error}"),
+        })?;
 
         let taker = OpenswapTaker::init(init_config)?;
 
@@ -269,20 +285,54 @@ impl Taker {
     /// Prepares an openswap and returns a swap id.
     pub fn prepare_openswap(&self, swap_params: SwapParams) -> Result<String, TakerError> {
         let params = OpenswapSwapParams::try_from(swap_params)?;
-        let mut taker = self.taker.lock().map_err(|_| TakerError::General {
-            msg: "Failed to acquire taker lock".to_string(),
-        })?;
+        let mut taker = self.lock_taker()?;
         let summary = taker.prepare_swap(params)?;
         Ok(summary.swap_id)
     }
 
     /// Starts execution for a prepared openswap.
     pub fn start_openswap(&self, swap_id: String) -> Result<SwapReport, TakerError> {
-        let mut taker = self.taker.lock().map_err(|_| TakerError::General {
-            msg: "Failed to acquire taker lock".to_string(),
-        })?;
+        let mut taker = self.lock_taker()?;
         let report = taker.start_swap(&swap_id)?;
         Ok(SwapReport::from(report))
+    }
+
+    /// Pays on-chain BTC and receives Lightning balance through one maker.
+    pub fn lightning_swap_in(&self, params: LnSwapParams) -> Result<LnSwapReport, TakerError> {
+        Ok(self.lock_taker()?.lightning_swap_in(params.into())?.into())
+    }
+
+    /// Pays Lightning balance and receives on-chain BTC through one maker.
+    pub fn lightning_swap_out(&self, params: LnSwapParams) -> Result<LnSwapReport, TakerError> {
+        Ok(self.lock_taker()?.lightning_swap_out(params.into())?.into())
+    }
+
+    /// Pays and receives on-chain BTC, with two makers settling over Lightning.
+    pub fn lightning_swap_routed(
+        &self,
+        params: LnRoutedSwapParams,
+    ) -> Result<LnRoutedSwapReport, TakerError> {
+        Ok(self
+            .lock_taker()?
+            .lightning_swap_routed(params.into())?
+            .into())
+    }
+
+    /// Lists outstanding Lightning swap records in the loaded wallet.
+    pub fn list_lightning_swaps(&self) -> Result<Vec<LnSwapStatus>, TakerError> {
+        Ok(self
+            .lock_taker()?
+            .list_lightning_swaps()?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Runs recovery for outstanding Lightning swaps and returns the per-record outcomes.
+    pub fn recover_lightning_swaps(&self) -> Result<Vec<String>, TakerError> {
+        self.lock_taker()?
+            .recover_lightning_swaps()
+            .map_err(Into::into)
     }
 
     /// Returns a list of recent Incoming Transactions (bydefault last 10)
@@ -1005,6 +1055,7 @@ mod contract_tests {
                 cert_hash: vec![4; 32],
                 cert_sig: vec![5; 64],
             },
+            lightning: None,
         };
 
         let displayed: serde_json::Value =

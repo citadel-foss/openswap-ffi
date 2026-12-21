@@ -10,6 +10,8 @@ Kotlin bindings for the Openswap Bitcoin privacy protocol
 
 `openswap-kotlin` packages the shared UniFFI taker API for Android and JVM consumers.
 
+For LDK Server setup and Kotlin Lightning calls, see the [Lightning swaps integration guide](../docs/lightning-swaps.md#other-bindings).
+
 ## Supported Platforms
 
 | Target | Notes |
@@ -256,7 +258,7 @@ If you need live end-to-end infrastructure, bring up the shared regtest environm
 ## Requirements
 
 - Kotlin 1.8+.
-- JDK 11+.
+- JDK 17 to run Gradle.
 - Android SDK 24+ and Android NDK for native Android builds.
 - Bitcoin Core with RPC enabled and Tor for live integration testing.
 

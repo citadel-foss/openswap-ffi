@@ -13,6 +13,8 @@ Node.js bindings for the Openswap Bitcoin privacy protocol
 
 `openswap-js` exposes the Openswap taker API to Node.js and TypeScript through N-API.
 
+For LDK Server setup, Lightning swap calls, and running them on a worker, see the [Lightning swaps integration guide](../docs/lightning-swaps.md#nodejs-and-typescript).
+
 ## Platform Support
 
 Prebuilt targets are configured for:
@@ -28,11 +30,11 @@ Prebuilt targets are configured for:
 ## Installation
 
 ```bash
-npm install openswap-js
+npm install openswap-napi
 # or
-yarn add openswap-js
+yarn add openswap-napi
 # or
-pnpm add openswap-js
+pnpm add openswap-napi
 ```
 
 ## Build and Package
@@ -59,7 +61,7 @@ import {
   Taker,
   type RpcConfig,
   type SwapParams,
-} from 'openswap-js'
+} from 'openswap-napi'
 
 // Bitcoin Core RPC settings used by the taker.
 const rpcConfig: RpcConfig = {
@@ -253,7 +255,7 @@ report.outputSwapUtxos                             // swap outputs with amount a
 ## Requirements
 
 - Node.js 18 or newer.
-- Rust 1.75.0 or newer when building from source.
+- Current stable Rust when building from source.
 - Bitcoin Core with RPC enabled, fully synced, non-pruned, and `-txindex` enabled.
 - Tor daemon for maker discovery and routing.
 

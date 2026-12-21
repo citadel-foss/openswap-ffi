@@ -158,6 +158,7 @@ fn init_taker(swap: &Swap) -> Arc<Taker> {
         Some(Vec::new()),
         backend_config,
         None,
+        None,
     )
     .expect("init taker")
 }

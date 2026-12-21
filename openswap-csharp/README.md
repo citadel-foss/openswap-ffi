@@ -15,6 +15,8 @@ C# / .NET bindings for the Openswap taker API
 
 Like the other language packages in this repo, the build model is **package-local**: this directory owns its build scripts, generated bindings, staged native libraries, and packaging.
 
+For LDK Server setup and calling Lightning methods through `OpenswapClient`, see the [Lightning swaps integration guide](../docs/lightning-swaps.md#other-bindings).
+
 ## Layout
 
 ```
@@ -35,7 +37,7 @@ openswap-csharp/
 ## Requirements
 
 - **.NET SDK 8.0+**
-- **Rust 1.88+** — required by `uniffi-bindgen-cs`; higher than the repo-wide 1.75 minimum.
+- **Current stable Rust** for native builds. The `uniffi-bindgen-cs` generator requires Rust 1.88 or newer.
 - **UniFFI 0.31** — `ffi-commons` is pinned to `uniffi 0.31`. The C# generator's version **must match** the `uniffi` crate version, so use the `v0.11.0+v0.31.0` generator tag.
 
 Install the generator:

@@ -10,6 +10,10 @@ Language bindings for the Openswap protocol
 
 Openswap FFI packages the Openswap taker API for JavaScript, Kotlin, Swift, Python, Ruby, React Native, and C#/.NET. All bindings are backed by the same Rust implementation, so each language follows the same operational model: initialize a taker, sync wallet state and the offer book, inspect balances and UTXOs, execute swaps, and recover or back up state.
 
+## Lightning swaps
+
+Standard builds expose swap-in, swap-out, routed swaps, and Lightning recovery on the taker. The app guide covers LDK Server and maker setup, examples for each binding, confirmation handling, and recovery after interruptions. [Lightning swaps integration guide](./docs/lightning-swaps.md)
+
 ## Repository Layout
 
 | Package | Purpose | Supported platforms | Build entry point |
@@ -90,7 +94,7 @@ The [taker-app](https://github.com/citadel-foss/taker-app) is the primary deskto
 
 ### Common
 
-- Rust 1.75.0 or newer.
+- Current stable Rust when building from source.
 - Bitcoin Core with RPC access, fully synced, non-pruned, and `-txindex` enabled.
 - Tor daemon for maker discovery and privacy-preserving network access.
 

@@ -3,9 +3,12 @@ const mockInit = jest.fn()
 const mockValidateSeedPhrase = jest.fn()
 const mockRestoreFromBackup = jest.fn()
 const mockRestoreFromSeedPhrase = jest.fn()
+const mockListLightningSwapsFromFile = jest.fn()
 const mockNativeTaker = {
   uniffiDestroy: jest.fn(),
   syncOfferbookAndWait: jest.fn(),
+  fetchOffers: jest.fn(),
+  pollMaker: jest.fn(),
   syncAndSave: jest.fn(),
   getBalances: jest.fn(),
   getNextExternalAddress: jest.fn(),
@@ -15,6 +18,11 @@ const mockNativeTaker = {
   confirmSeedBackup: jest.fn(),
   attachSeedPhrase: jest.fn(),
   isSeedBackedUp: jest.fn(),
+  lightningSwapIn: jest.fn(),
+  lightningSwapOut: jest.fn(),
+  lightningSwapRouted: jest.fn(),
+  listLightningSwaps: jest.fn(),
+  recoverLightningSwaps: jest.fn(),
 }
 
 jest.mock(
@@ -35,6 +43,7 @@ jest.mock(
     validateSeedPhrase: mockValidateSeedPhrase,
     restoreWalletFromBackup: mockRestoreFromBackup,
     restoreWalletFromSeedPhrase: mockRestoreFromSeedPhrase,
+    listLightningSwapsFromFile: mockListLightningSwapsFromFile,
     Taker: { init: mockInit },
   }),
   { virtual: true },
@@ -60,6 +69,7 @@ describe('React Native public API contract', () => {
       walletName: 'wallet',
     }
     const backendConfig = { kind: 'electrum', url: 'ssl://electrum.example:50002' }
+    const ldkServer = { serverUrl: 'localhost:3536', apiKeyPath: '/tmp/ldk/api_key' }
 
     await OpenswapTaker.init({
       dataDir: '/tmp/taker',
@@ -72,6 +82,7 @@ describe('React Native public API contract', () => {
       nostrRelays: ['ws://relay.example'],
       backendConfig,
       checkBlocklist: true,
+      ldkServer,
     })
 
     expect(mockInit).toHaveBeenCalledWith(
@@ -85,6 +96,7 @@ describe('React Native public API contract', () => {
       ['ws://relay.example'],
       backendConfig,
       true,
+      ldkServer,
     )
   })
 
@@ -118,6 +130,7 @@ describe('React Native public API contract', () => {
       undefined,
       undefined,
       'tcp://node:28332',
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -193,5 +206,41 @@ describe('React Native public API contract', () => {
         password: '',
       }),
     ).rejects.toThrow('passphrase')
+  })
+
+  test('forwards Lightning swap and recovery calls to the generated bindings', async () => {
+    const taker = await OpenswapTaker.init({ zmqAddr: 'tcp://node:28332' })
+    const direct = { amountSat: 50_000n, minConfirmations: 1 }
+    const routed = { amountSat: 75_000n, secondMaker: 'maker.onion:6102', minConfirmations: 2 }
+    const inReport = { swapId: 'swap-in-id' }
+    const outReport = { swapId: 'swap-out-id' }
+    const routedReport = { swapId: 'routed-swap-id' }
+    const pending = [{ swapId: 'pending-swap' }]
+    const maker = {
+      address: { address: 'maker.onion:6102' },
+      offer: { lightning: { swapIn: true } },
+    }
+    mockNativeTaker.fetchOffers.mockReturnValue({ makers: [maker] })
+    mockNativeTaker.pollMaker.mockReturnValue(maker)
+    mockNativeTaker.lightningSwapIn.mockReturnValue(inReport)
+    mockNativeTaker.lightningSwapOut.mockReturnValue(outReport)
+    mockNativeTaker.lightningSwapRouted.mockReturnValue(routedReport)
+    mockNativeTaker.listLightningSwaps.mockReturnValue(pending)
+    mockListLightningSwapsFromFile.mockReturnValue(pending)
+    mockNativeTaker.recoverLightningSwaps.mockReturnValue(['claim broadcast'])
+
+    await expect(taker.fetchOffers()).resolves.toEqual({ makers: [maker] })
+    await expect(taker.pollMaker('maker.onion:6102')).resolves.toEqual(maker)
+    expect(mockNativeTaker.pollMaker).toHaveBeenCalledWith('maker.onion:6102')
+    await expect(taker.lightningSwapIn(direct)).resolves.toEqual(inReport)
+    await expect(taker.lightningSwapOut(direct)).resolves.toEqual(outReport)
+    await expect(taker.lightningSwapRouted(routed)).resolves.toEqual(routedReport)
+    await expect(taker.listLightningSwaps()).resolves.toEqual(pending)
+    await expect(OpenswapTaker.listLightningSwapsFromFile('/tmp/wallet', 'password')).resolves.toEqual(pending)
+    await expect(taker.recoverLightningSwaps()).resolves.toEqual(['claim broadcast'])
+    expect(mockNativeTaker.lightningSwapIn).toHaveBeenCalledWith(direct)
+    expect(mockNativeTaker.lightningSwapOut).toHaveBeenCalledWith(direct)
+    expect(mockNativeTaker.lightningSwapRouted).toHaveBeenCalledWith(routed)
+    expect(mockListLightningSwapsFromFile).toHaveBeenCalledWith('/tmp/wallet', 'password')
   })
 })

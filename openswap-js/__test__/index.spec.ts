@@ -1,4 +1,7 @@
 import test from 'ava'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import * as nativeBinding from '../index'
 
 const importedBinding = nativeBinding as unknown as Record<string, unknown>
@@ -48,6 +51,7 @@ test('Taker exposes every documented static and instance method', (t) => {
   t.deepEqual(staticMethods, [
     'initNativeLogging',
     'isWalletEncrypted',
+    'listLightningSwapsFromFile',
     'restoreWalletFromBackup',
     'restoreWalletFromSeedPhrase',
     'restoreWalletGuiApp',
@@ -68,11 +72,16 @@ test('Taker exposes every documented static and instance method', (t) => {
     'getSeedPhrase',
     'getTransactions',
     'isSeedBackedUp',
+    'lightningSwapIn',
+    'lightningSwapOut',
+    'lightningSwapRouted',
     'listAllUtxoSpendInfo',
+    'listLightningSwaps',
     'lockUnspendableUtxos',
     'pollMakerAsync',
     'prepareOpenswap',
     'recoverActiveSwap',
+    'recoverLightningSwaps',
     'removeMaker',
     'sendToAddress',
     'startOpenswap',
@@ -139,4 +148,12 @@ test('seed phrase validation and restore errors reach JS callers', (t) => {
       }),
     { message: /Address gap must be a whole number/ },
   )
+})
+
+test('offline Lightning status forwards wallet errors without initializing a taker', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'openswap-lightning-'))
+  t.teardown(() => rmSync(dir, { recursive: true, force: true }))
+  t.throws(() => nativeBinding.Taker.listLightningSwapsFromFile(join(dir, 'wallet'), 'password'), {
+    message: /no wallet file/,
+  })
 })

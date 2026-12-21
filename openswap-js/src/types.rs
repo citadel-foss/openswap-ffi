@@ -140,6 +140,7 @@ pub struct GetTransactionResultDetail {
 
 #[napi(object)]
 pub struct RPCConfig {
+  /// Bitcoin Core RPC endpoint as `host:port` or `http://host:port`.
   pub url: String,
   pub username: String,
   pub password: String,
@@ -149,7 +150,7 @@ pub struct RPCConfig {
 impl RPCConfig {
   pub fn into_core_rpc_config(self, zmq_addr: String) -> OpenswapCoreRpcConfig {
     OpenswapCoreRpcConfig {
-      url: self.url,
+      url: core_rpc_host_port(&self.url),
       auth: Auth::UserPass(self.username, self.password),
       wallet_name: self.wallet_name,
       zmq_addr,
@@ -159,14 +160,17 @@ impl RPCConfig {
 
 impl From<RPCConfig> for OpenswapCoreRpcConfig {
   fn from(config: RPCConfig) -> Self {
-    let default = Self::default();
-    Self {
-      url: config.url,
-      auth: Auth::UserPass(config.username, config.password),
-      wallet_name: config.wallet_name,
-      zmq_addr: default.zmq_addr,
-    }
+    config.into_core_rpc_config(Self::default().zmq_addr)
   }
+}
+
+fn core_rpc_host_port(url: &str) -> String {
+  // OpenSwap adds the HTTP scheme and wallet path itself.
+  url
+    .strip_prefix("http://")
+    .unwrap_or(url)
+    .trim_end_matches('/')
+    .to_owned()
 }
 
 #[napi(object)]
@@ -201,7 +205,7 @@ impl TryFrom<BackendConfig> for OpenswapBackendConfig {
 impl BackendConfig {
   fn into_rpc_backend(self) -> napi::Result<OpenswapBackendConfig> {
     let mut config = OpenswapCoreRpcConfig::default();
-    apply_if_some(&mut config.url, self.url);
+    apply_if_some(&mut config.url, self.url.as_deref().map(core_rpc_host_port));
     apply_if_some(&mut config.wallet_name, self.wallet_name);
     apply_if_some(&mut config.zmq_addr, self.zmq_addr);
     config.auth = match (self.username, self.password) {
@@ -371,6 +375,15 @@ pub struct OutPoint {
   pub vout: u32,
 }
 
+impl From<openswap::bitcoin::OutPoint> for OutPoint {
+  fn from(outpoint: openswap::bitcoin::OutPoint) -> Self {
+    Self {
+      txid: outpoint.txid.to_string(),
+      vout: outpoint.vout,
+    }
+  }
+}
+
 #[napi(object)]
 pub struct SignedAmountSats {
   pub sats: i64,
@@ -518,6 +531,8 @@ pub struct Offer {
   pub min_size: i64,
   pub tweakable_point: PublicKey,
   pub fidelity: FidelityProof,
+  /// Lightning terms, when advertised by the maker.
+  pub lightning: Option<crate::lightning::LightningOffer>,
 }
 
 impl From<csOffer> for Offer {
@@ -532,6 +547,7 @@ impl From<csOffer> for Offer {
       min_size: offer.min_size as i64,
       tweakable_point: offer.tweakable_point.into(),
       fidelity: offer.fidelity.into(),
+      lightning: offer.lightning.map(Into::into),
     }
   }
 }
@@ -963,7 +979,7 @@ mod contract_tests {
     rpc.zmq_addr = Some("tcp://node:28332".to_owned());
     match OpenswapBackendConfig::try_from(rpc).unwrap() {
       OpenswapBackendConfig::CoreRpc(config) => {
-        assert_eq!(config.url, "http://node:8332");
+        assert_eq!(config.url, "node:8332");
         assert_eq!(config.wallet_name, "wallet");
         assert_eq!(config.zmq_addr, "tcp://node:28332");
         assert!(

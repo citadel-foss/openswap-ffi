@@ -36,11 +36,12 @@ public sealed class OpenswapClient : IDisposable
         string? torAuthPassword = null,
         string? password = null,
         IEnumerable<string>? nostrRelays = null,
-        BackendConfig? backendConfig = null)
+        BackendConfig? backendConfig = null,
+        LdkServerConfig? ldkServer = null)
     {
         var taker = Taker.Init(
             dataDir, walletFileName, rpcConfig, controlPort, torAuthPassword, zmqAddr, password,
-            nostrRelays?.ToArray(), backendConfig);
+            nostrRelays?.ToArray(), backendConfig, ldkServer: ldkServer);
         return new OpenswapClient(taker);
     }
 
@@ -81,6 +82,26 @@ public sealed class OpenswapClient : IDisposable
 
     /// <summary>Executes the prepared swap and returns its report.</summary>
     public SwapReport StartOpenswap(string swapId) => _inner.StartOpenswap(swapId);
+
+    /// <summary>Pays on-chain BTC and receives Lightning balance.</summary>
+    public LnSwapReport LightningSwapIn(LnSwapParams parameters) => _inner.LightningSwapIn(parameters);
+
+    /// <summary>Pays Lightning balance and receives on-chain BTC.</summary>
+    public LnSwapReport LightningSwapOut(LnSwapParams parameters) => _inner.LightningSwapOut(parameters);
+
+    /// <summary>Pays and receives on-chain BTC through two makers settling over Lightning.</summary>
+    public LnRoutedSwapReport LightningSwapRouted(LnRoutedSwapParams parameters) =>
+        _inner.LightningSwapRouted(parameters);
+
+    /// <summary>Lists outstanding Lightning swaps in the loaded wallet.</summary>
+    public IReadOnlyList<LnSwapStatus> ListLightningSwaps() => _inner.ListLightningSwaps();
+
+    /// <summary>Lists outstanding Lightning swaps from a wallet file without starting a taker.</summary>
+    public static IReadOnlyList<LnSwapStatus> ListLightningSwapsFromFile(string walletPath, string walletPassword) =>
+        Native.Openswap.ListLightningSwapsFromFile(walletPath, walletPassword);
+
+    /// <summary>Runs recovery for outstanding Lightning swaps and returns the per-record outcomes.</summary>
+    public IReadOnlyList<string> RecoverLightningSwaps() => _inner.RecoverLightningSwaps();
 
     /// <summary>Recovers coins from an interrupted or failed swap.</summary>
     public void RecoverActiveSwap() => _inner.RecoverActiveSwap();
